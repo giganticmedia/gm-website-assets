@@ -1,94 +1,54 @@
+// The line makes one full clockwise turn when the diagram scrolls into view,
+// revealing each service as it passes. Tune the sweep here.
+const SWEEP_DURATION = 4; // seconds for the full 360 degree turn
+const SWEEP_EASE = 'power1.inOut';
+const SWEEP_SCROLL_START = 'center 75%'; // diagram center reaches 75% of the viewport height
+
 class RotatingServicesDiagram {
-    constructor(parentSection = null) {
-        this.parentSection = parentSection;
-        this.rotatingLine = document.querySelector('.diagram_rotating_line');
-        this.services = document.querySelectorAll('.service_content');
-        this.currentAngle = 0;
+    constructor(parentSection) {
+        this.rotatingElements = parentSection.querySelectorAll('.diagram_rotating_line, .diagram_central_circle');
+        this.services = Array.from(parentSection.querySelectorAll('.service_content'));
 
-        this.updateContent(0);
-        this.setupEventListeners();
-    }
+        // The first value of data-angles is where the line enters a service's slice.
+        // The sweep starts on the first service and each one is revealed that many degrees in.
+        const sliceStarts = this.services.map(service => parseFloat(service.dataset.angles));
+        this.startAngle = sliceStarts[0];
+        this.revealOffsets = sliceStarts.map(angle => (angle - this.startAngle + 360) % 360);
 
-    getCenter() {
-        // Since we position the line at 50%,50% of parent with transform-origin 0% 50%,
-        // the rotation point is at the center of the parent container
-        const rect = this.parentSection.getBoundingClientRect();
-        const center = {
-            x: rect.left + rect.width / 2,
-            y: rect.top + rect.height / 2
-        };
+        gsap.set(this.rotatingElements, { rotation: this.startAngle });
 
-        return center;
-    }
-
-    setupEventListeners() {
-        document.addEventListener('mousemove', (e) => {
-            this.handleMouseMove(e.clientX, e.clientY);
-        });
-    }
-
-    handleMouseMove(mouseX, mouseY) {
-        const center = this.getCenter();
-
-        const deltaX = mouseX - center.x;
-        const deltaY = mouseY - center.y;
-
-        const angle = Math.atan2(deltaY, deltaX) * (180 / Math.PI);
-        let normalizedAngle = angle < 0 ? angle + 360 : angle;
-
-
-        // Check if the rotating line element exists and has proper transform-origin
-        if (this.rotatingLine) {
-            const computedStyle = window.getComputedStyle(this.rotatingLine);
+        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            this.render(360);
+            return;
         }
 
-        gsap.set(this.rotatingLine, {
-            rotation: normalizedAngle
+        ScrollTrigger.create({
+            trigger: parentSection,
+            start: SWEEP_SCROLL_START,
+            once: true,
+            onEnter: () => this.playSweep()
         });
-
-        gsap.set('.diagram_central_circle', {
-            rotation: normalizedAngle
-        });
-
-        this.currentAngle = normalizedAngle;
-        this.updateContent(normalizedAngle);
     }
 
-    updateContent(angle) {
-        let activeServiceIndex = -1;
+    playSweep() {
+        const sweep = { angle: 0 };
 
-        this.services.forEach((service, i) => {
-            const angles = service.dataset.angles.split(',').map(a => parseFloat(a));
-            const startAngle = angles[0];
-            const endAngle = angles[1];
+        gsap.to(sweep, {
+            angle: 360,
+            duration: SWEEP_DURATION,
+            ease: SWEEP_EASE,
+            onUpdate: () => this.render(sweep.angle)
+        });
+    }
 
-            let isInRange = false;
-
-            if (startAngle > endAngle) {
-                isInRange = angle >= startAngle || angle <= endAngle;
-            } else {
-                isInRange = angle >= startAngle && angle <= endAngle;
-            }
-
-            if (isInRange) {
-                service.classList.add('active');
-                activeServiceIndex = i;
-            } else {
-                service.classList.remove('active');
-            }
+    render(sweptAngle) {
+        gsap.set(this.rotatingElements, {
+            rotation: this.startAngle + sweptAngle
         });
 
         this.services.forEach((service, i) => {
-            service.classList.remove('neighbor_service');
-
-            if (activeServiceIndex !== -1) {
-                const totalServices = this.services.length;
-                const prevIndex = (activeServiceIndex - 1 + totalServices) % totalServices;
-                const nextIndex = (activeServiceIndex + 1) % totalServices;
-
-                if (i === prevIndex || i === nextIndex) {
-                    service.classList.add('neighbor_service');
-                }
+            if (sweptAngle >= this.revealOffsets[i]) {
+                service.classList.add('revealed');
             }
         });
     }
