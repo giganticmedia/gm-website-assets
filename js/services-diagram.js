@@ -1,24 +1,31 @@
 // The line makes one full clockwise turn when the diagram scrolls into view,
-// revealing each service as it passes. Tune the sweep here.
-const SWEEP_DURATION = 4; // seconds for the full 360 degree turn
+// revealing each service as it passes. After that it follows the cursor.
+// The service the line points at is highlighted. Tune the motion here.
+const SWEEP_DURATION = 3; // seconds for the full 360 degree turn
 const SWEEP_EASE = 'power1.inOut';
 const SWEEP_SCROLL_START = 'center 75%'; // diagram center reaches 75% of the viewport height
+const FOLLOW_DURATION = 0.2; // seconds the line takes to catch up with the cursor
 
 class RotatingServicesDiagram {
     constructor(parentSection) {
+        this.parentSection = parentSection;
         this.rotatingElements = parentSection.querySelectorAll('.diagram_rotating_line, .diagram_central_circle');
         this.services = Array.from(parentSection.querySelectorAll('.service_content'));
 
         // The first value of data-angles is where the line enters a service's slice.
-        // The sweep starts on the first service and each one is revealed that many degrees in.
+        // Slices are measured clockwise from the first service, where the sweep starts.
         const sliceStarts = this.services.map(service => parseFloat(service.dataset.angles));
         this.startAngle = sliceStarts[0];
-        this.revealOffsets = sliceStarts.map(angle => (angle - this.startAngle + 360) % 360);
+        this.sliceOffsets = sliceStarts.map(angle => (angle - this.startAngle + 360) % 360);
 
-        gsap.set(this.rotatingElements, { rotation: this.startAngle });
+        // Where the line points, in degrees. Keeps counting past 360 so it never spins back.
+        this.angle = this.startAngle;
+        gsap.set(this.rotatingElements, { rotation: this.angle });
 
         if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-            this.render(360);
+            this.revealUpTo(360);
+            this.render();
+            this.followCursor();
             return;
         }
 
@@ -31,25 +38,61 @@ class RotatingServicesDiagram {
     }
 
     playSweep() {
-        const sweep = { angle: 0 };
-
-        gsap.to(sweep, {
-            angle: 360,
+        gsap.to(this, {
+            angle: this.startAngle + 360,
             duration: SWEEP_DURATION,
             ease: SWEEP_EASE,
-            onUpdate: () => this.render(sweep.angle)
+            onUpdate: () => {
+                this.revealUpTo(this.angle - this.startAngle);
+                this.render();
+            },
+            onComplete: () => this.followCursor()
         });
     }
 
-    render(sweptAngle) {
-        gsap.set(this.rotatingElements, {
-            rotation: this.startAngle + sweptAngle
+    followCursor() {
+        document.addEventListener('mousemove', (e) => {
+            const rect = this.parentSection.getBoundingClientRect();
+            const deltaX = e.clientX - (rect.left + rect.width / 2);
+            const deltaY = e.clientY - (rect.top + rect.height / 2);
+            const cursorAngle = Math.atan2(deltaY, deltaX) * (180 / Math.PI);
+
+            // Turn the short way round from wherever the line is now
+            const turn = gsap.utils.wrap(-180, 180, cursorAngle - this.angle);
+
+            gsap.to(this, {
+                angle: this.angle + turn,
+                duration: FOLLOW_DURATION,
+                ease: 'power2.out',
+                overwrite: true,
+                onUpdate: () => this.render()
+            });
+        });
+    }
+
+    revealUpTo(sweptAngle) {
+        this.services.forEach((service, i) => {
+            if (sweptAngle >= this.sliceOffsets[i]) {
+                service.classList.add('revealed');
+            }
+        });
+    }
+
+    render() {
+        gsap.set(this.rotatingElements, { rotation: this.angle });
+
+        // The line is in the slice whose start it passed most recently
+        const sliceAngle = gsap.utils.wrap(0, 360, this.angle - this.startAngle);
+        let activeIndex = 0;
+
+        this.sliceOffsets.forEach((offset, i) => {
+            if (offset <= sliceAngle && offset >= this.sliceOffsets[activeIndex]) {
+                activeIndex = i;
+            }
         });
 
         this.services.forEach((service, i) => {
-            if (sweptAngle >= this.revealOffsets[i]) {
-                service.classList.add('revealed');
-            }
+            service.classList.toggle('active', i === activeIndex);
         });
     }
 }
