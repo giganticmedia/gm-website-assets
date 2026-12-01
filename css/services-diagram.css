@@ -3,12 +3,8 @@
         opacity: 0;
     }
 
-    .service_content.active {
+    .service_content.revealed {
         opacity: 1;
-    }
-
-    .service_content.neighbor_service {
-        opacity: .25;
     }
 }
 
