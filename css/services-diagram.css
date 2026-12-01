@@ -6,6 +6,16 @@
     .service_content.revealed {
         opacity: 1;
     }
+
+    /* Titles are neutral until the line points at their service */
+    .service_content h3 {
+        color: var(--_gigantic-theme---text-color-primary);
+        transition: color .4s;
+    }
+
+    .service_content.active h3 {
+        color: var(--_gigantic-theme---accent-red);
+    }
 }
 
 .diagram_central_circle_marker {
